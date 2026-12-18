@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -76,6 +77,11 @@ class MainActivity : Activity() {
                 setPadding(0, 6, 0, 6)
             }
 
+        root.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_launcher_foreground)
+            contentDescription = "Rufus USB drive icon"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(84, 84))
         root.addView(label("AndFus", 30f))
         root.addView(label("Rufus-inspired bootable USB creator for Android", 14f, 0xFFBDBDCC.toInt()))
 
