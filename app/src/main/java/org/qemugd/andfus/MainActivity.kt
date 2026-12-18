@@ -172,7 +172,7 @@ class MainActivity : Activity() {
             try {
                 val probe = UsbMassStorage.probe(usbManager, device)
                 runOnUiThread {
-                    deviceList.text = deviceList.text.toString() + "\\n\\n" +
+                    deviceList.text = deviceList.text.toString() + "\n\n" +
                         "SCSI device: ${probe.vendor} ${probe.product} (rev ${probe.revision})\\n" +
                         "Capacity: ${formatBytes(probe.capacityBytes)} · " +
                         "${probe.totalBlocks} blocks × ${probe.blockSize} bytes\\n" +
