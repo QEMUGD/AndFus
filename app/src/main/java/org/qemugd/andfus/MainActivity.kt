@@ -40,10 +40,11 @@ class MainActivity : Activity() {
                 intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
             }
             val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-            status.text = if (granted && device != null) {
-                "USB permission granted: ${device.deviceName}. Device is detected; flashing is not enabled yet."
+            if (granted && device != null) {
+                status.text = "USB permission granted: ${device.deviceName}. Reading device information…"
+                probeDevice(device)
             } else {
-                "USB permission was not granted."
+                status.text = "USB permission was not granted."
             }
         }
     }
@@ -160,6 +161,28 @@ class MainActivity : Activity() {
                         (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                 )
                 usbManager.requestPermission(device, pendingIntent)
+            } else {
+                probeDevice(device)
+            }
+        }
+    }
+
+    private fun probeDevice(device: UsbDevice) {
+        worker.execute {
+            try {
+                val probe = UsbMassStorage.probe(usbManager, device)
+                runOnUiThread {
+                    deviceList.text = deviceList.text.toString() + "\\n\\n" +
+                        "SCSI device: ${probe.vendor} ${probe.product} (rev ${probe.revision})\\n" +
+                        "Capacity: ${formatBytes(probe.capacityBytes)} · " +
+                        "${probe.totalBlocks} blocks × ${probe.blockSize} bytes\\n" +
+                        probe.details
+                    status.text = "USB storage device identified. Flashing is not implemented yet."
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    status.text = "USB device found, but SCSI identification failed: ${error.message}"
+                }
             }
         }
     }
