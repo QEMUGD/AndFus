@@ -38,7 +38,7 @@ class MainActivity : Activity() {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
             }
-            val granted = intent.getBooleanExtra(UsbManager.EXTRA_USB_PERMISSION_GRANTED, false)
+            val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
             status.text = if (granted && device != null) {
                 "USB permission granted: ${device.deviceName}. Device is detected; flashing is not enabled yet."
             } else {
