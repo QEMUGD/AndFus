@@ -4,6 +4,8 @@ AndFus is an Android-native porting project for the Rufus 4.16 USB media-creatio
 
 ## Current implementation
 
+Current app version: **0.4.0**.
+
 - Native Android/Kotlin app structure and Rufus-derived launcher icon (adaptive and legacy).
 - Choose ISO and disk-image files through Android's Storage Access Framework.
 - Show selected image name, MIME type and size where the document provider supplies that information.
@@ -13,6 +15,8 @@ AndFus is an Android-native porting project for the Rufus 4.16 USB media-creatio
 - Read-only SCSI INQUIRY and READ CAPACITY(10) device identification and capacity probing.
 - **Raw/DD image flashing:** stream the selected image to the selected USB drive from LBA 0 with SCSI WRITE(10).
 - **Read-back verification:** re-read the written sectors using SCSI READ(10) and compare them with the image bytes.
+- Safe cancellation at USB chunk boundaries, with cache synchronization before stopping a cancelled write.
+- Persistent 100-entry activity log with export to a text file through Android's document picker.
 - Synchronize the USB device's write cache before verification; require explicit destructive-action confirmation and check image size against drive capacity.
 
 ### Important raw-mode limitations
