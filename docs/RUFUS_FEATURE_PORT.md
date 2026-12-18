@@ -12,9 +12,11 @@ This document is a porting checklist, not a claim that every Rufus feature is al
 - [x] Android launcher icon extracted from `res/icons/rufus.ico` and configured as adaptive/fallback launcher resources.
 - [x] Choose an image using Android's Storage Access Framework.
 - [x] Show image name, MIME type and size when the provider supplies them.
+- [x] Read-only image probing: ISO 9660 primary volume descriptors and labels, El Torito boot-record detection, UDF volume recognition identifiers, MBR partition tables and GPT header detection.
 - [x] Calculate MD5, SHA-1, SHA-256 and SHA-512 from the selected image using a streamed read.
 - [x] Enumerate USB mass-storage-class devices through Android USB Host API.
 - [x] Request Android USB permission for detected mass-storage devices.
+- [x] USB Mass Storage Bulk-Only Transport (BOT) read-only SCSI INQUIRY and READ CAPACITY(10) probe, including device identity and capacity.
 - [x] Avoid requesting access to unrelated USB peripherals.
 - [x] Explicitly keep destructive write/format actions unavailable until the Android storage backend exists.
 
