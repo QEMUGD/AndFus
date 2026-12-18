@@ -173,9 +173,32 @@ class MainActivity : Activity() {
             -1L
         }
         val sizeText = if (size >= 0) formatBytes(size) else "Size unavailable"
-        imageInfo.text = "$displayName\n$mimeType · $sizeText"
+        imageInfo.text = "$displayName\n$mimeType · $sizeText\nInspecting boot and partition metadata…"
         checksumButton.isEnabled = true
-        status.text = "Image selected. You can calculate its checksums."
+        status.text = "Image selected. Inspecting its format and boot metadata."
+        worker.execute {
+            try {
+                val report = ImageInspector.inspect(contentResolver, uri)
+                runOnUiThread {
+                    if (selectedImage == uri) {
+                        imageInfo.text = "$displayName\n$mimeType · $sizeText\n" +
+                            "Format: ${report.format}\n" +
+                            "Layout: ${report.partitionScheme}\n" +
+                            "Boot: ${report.bootable}\n" +
+                            "Volume label: ${report.volumeLabel}\n" +
+                            "Details: ${report.details}"
+                        status.text = "Image inspection complete. Checksum calculation is available."
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (selectedImage == uri) {
+                        imageInfo.text = "$displayName\n$mimeType · $sizeText\nInspection failed: ${error.message}"
+                        status.text = "Image selected, but metadata inspection failed."
+                    }
+                }
+            }
+        }
     }
 
     private fun calculateChecksums() {
