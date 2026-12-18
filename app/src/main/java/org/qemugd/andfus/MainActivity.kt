@@ -102,7 +102,7 @@ class MainActivity : Activity() {
         devices.forEach { device ->
             if (!usbManager.hasPermission(device)) {
                 val pending = PendingIntent.getBroadcast(
-                    this, device.deviceId, Intent(permissionAction),
+                    this, device.deviceId, Intent(permissionAction).setPackage(packageName),
                     PendingIntent.FLAG_UPDATE_CURRENT or
                         (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                 )
