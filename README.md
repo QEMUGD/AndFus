@@ -8,8 +8,10 @@ AndFus is an Android-native porting project for the Rufus 4.16 USB media-creatio
 - Rufus launcher artwork extracted from the supplied source archive; adaptive icon on Android 8+ and fallback icon on earlier supported versions.
 - Choose ISO or disk-image files through Android's Storage Access Framework.
 - Show selected image name, MIME type and size where the document provider supplies that information.
+- Read-only image inspection: detect ISO 9660, El Torito boot records, UDF volume recognition sequences, MBR partition tables and GPT headers.
 - Calculate MD5, SHA-1, SHA-256 and SHA-512 using streamed reads.
 - Detect USB mass-storage-class devices through Android USB Host and request permission only for those devices.
+- Read-only USB Mass Storage Bulk-Only Transport probes: SCSI INQUIRY and READ CAPACITY(10), including vendor/product/revision, logical block size and reported capacity.
 
 **USB writing, formatting, partitioning and bootloader installation are not implemented yet.** The app intentionally does not offer a Start/Flash action and does not erase any drive.
 
