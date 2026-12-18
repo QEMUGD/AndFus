@@ -27,6 +27,13 @@ android {
     namespace = "org.qemugd.andfus"
     sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("generated/res/rufusIcon"))
     compileSdk = 35
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
     defaultConfig {
         applicationId = "org.qemugd.andfus"
         minSdk = 23
