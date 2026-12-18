@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private var selectedImageSize = -1L
     private var selectedDevice: UsbDevice? = null
     private val deviceProbes = mutableMapOf<Int, UsbProbeResult>()
+    private val deviceButtons = mutableMapOf<Int, Button>()
     private var isFlashing = false
 
     private val worker = Executors.newSingleThreadExecutor()
@@ -185,6 +186,7 @@ class MainActivity : Activity() {
         }
 
         deviceContainer.removeAllViews()
+        deviceButtons.clear()
         if (devices.isEmpty()) {
             selectedDevice = null
             deviceProbes.clear()
@@ -203,6 +205,7 @@ class MainActivity : Activity() {
                 setOnClickListener { selectDevice(device) }
             }
             deviceContainer.addView(button, matchWrap())
+            deviceButtons[device.deviceId] = button
         }
         updateFlashControls()
     }
@@ -240,21 +243,11 @@ class MainActivity : Activity() {
     }
 
     private fun refreshDeviceButtonLabels() {
-        for (index in 0 until deviceContainer.childCount) {
-            val view = deviceContainer.getChildAt(index)
-            if (view is Button) {
-                val device = usbManager.deviceList.values.firstOrNull {
-                    deviceButtonText(it) == view.text.toString()
-                }
-                if (device != null) view.text = deviceButtonText(device)
-            }
-        }
-        // Recreate labels directly from the current connected-device list.
-        val current = usbManager.deviceList.values.filter { it.interfaceCount > 0 }
-        for (index in 0 until deviceContainer.childCount) {
-            val view = deviceContainer.getChildAt(index)
-            if (view is Button && index < current.size) {
-                view.text = deviceButtonText(current[index])
+        deviceButtons.forEach { (deviceId, button) ->
+            val device = usbManager.deviceList[deviceId]
+            if (device != null) {
+                button.text = deviceButtonText(device)
+                button.isEnabled = !isFlashing
             }
         }
     }
@@ -334,6 +327,7 @@ class MainActivity : Activity() {
         val fits = probe != null && selectedImageSize > 0L && selectedImageSize <= probe.capacityBytes
         flashButton.isEnabled = !isFlashing && imageReady && driveReady && fits
         checksumButton.isEnabled = selectedImage != null && !isFlashing
+        deviceButtons.values.forEach { it.isEnabled = !isFlashing }
         if (!isFlashing && imageReady && probe != null && !fits) {
             status.text = "Image is larger than the selected USB drive. Choose a larger drive."
         }
