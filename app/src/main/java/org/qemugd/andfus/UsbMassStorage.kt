@@ -12,6 +12,8 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.CancellationException
 
 data class UsbProbeResult(
     val vendor: String,
@@ -105,6 +107,7 @@ object UsbMassStorage {
         resolver: ContentResolver,
         imageUri: Uri,
         expectedCapacityBytes: Long,
+        cancelRequested: AtomicBoolean,
         onProgress: (stage: String, completed: Long, total: Long) -> Unit
     ): FlashResult {
         val imageSize = resolver.openFileDescriptor(imageUri, "r")?.use { it.statSize }
@@ -146,6 +149,7 @@ object UsbMassStorage {
                 var bytesWritten = 0L
 
                 while (bytesRemaining > 0L) {
+                    if (cancelRequested.get()) throw CancellationException("Cancelled between USB write chunks.")
                     val blocksThisChunk = minOf(
                         blocksPerChunk.toLong(),
                         totalBlocks - currentLba
@@ -171,6 +175,7 @@ object UsbMassStorage {
             }
 
             synchronizeCache(connection, candidate.input, candidate.output)
+            if (cancelRequested.get()) throw CancellationException("Cancelled after the current USB write completed and the drive cache was synchronized.")
 
             // Re-read the written sectors from the USB device and compare them
             // against a second streamed read of the source image.
@@ -180,6 +185,7 @@ object UsbMassStorage {
                 var verifyLba = 0L
                 var verifiedBytes = 0L
                 while (verifyRemaining > 0L) {
+                    if (cancelRequested.get()) throw CancellationException("Verification cancelled between USB read chunks.")
                     val blocksThisChunk = minOf(
                         blocksPerChunk.toLong(),
                         totalBlocks - verifyLba
@@ -203,6 +209,7 @@ object UsbMassStorage {
                         ),
                         "SCSI READ(10) verification"
                     )
+                    if (cancelRequested.get()) throw CancellationException("Verification cancelled after the current USB read.")
                     if (!actual.contentEquals(expected)) {
                         throw IllegalStateException(
                             "Read-back verification failed near USB block $verifyLba. The drive may contain an incomplete image."
