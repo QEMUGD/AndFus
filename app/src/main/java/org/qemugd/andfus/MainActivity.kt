@@ -226,6 +226,7 @@ class MainActivity : Activity() {
     private fun selectDevice(device: UsbDevice) {
         if (isFlashing) return
         selectedDevice = device
+        deviceProbes.remove(device.deviceId)
         deviceList.text = "Selected USB device: ${device.deviceName}"
         refreshDeviceButtonLabels()
         updateFlashControls()
@@ -381,23 +382,25 @@ class MainActivity : Activity() {
                     contentResolver,
                     image,
                     probe.capacityBytes
-                ) { written, total ->
+                ) { stage, completed, total ->
                     runOnUiThread {
-                        val percent = if (total > 0L) {
-                            ((written.toDouble() / total.toDouble()) * 1000.0).roundToInt()
+                        val stageProgress = if (total > 0L) {
+                            ((completed.toDouble() / total.toDouble()) * 500.0).roundToInt()
                         } else 0
-                        flashProgress.progress = percent.coerceIn(0, 1000)
+                        val progress = (if (stage == "Verifying") 500 else 0) + stageProgress
+                        flashProgress.progress = progress.coerceIn(0, 1000)
                         flashProgressText.text =
-                            "${formatBytes(written)} / ${formatBytes(total)} written · ${(percent / 10.0).toInt()}%"
+                            "$stage: ${formatBytes(completed)} / ${formatBytes(total)} · ${(progress / 10.0).toInt()}%"
                     }
                 }
 
                 runOnUiThread {
                     isFlashing = false
                     flashProgress.progress = 1000
-                    flashProgressText.text = "${formatBytes(result.bytesWritten)} written."
+                    flashProgressText.text =
+                        "${formatBytes(result.bytesWritten)} written and ${formatBytes(result.verifiedBytes)} verified."
                     status.text =
-                        "Raw image write completed and the drive confirmed cache synchronization. Safely eject before unplugging."
+                        "Raw image write and read-back verification completed. The drive confirmed cache synchronization. Safely eject before unplugging."
                     refreshDevices()
                     updateFlashControls()
                 }
