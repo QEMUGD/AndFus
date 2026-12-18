@@ -4,20 +4,26 @@ AndFus is an Android-native porting project for the Rufus 4.16 USB media-creatio
 
 ## Current implementation
 
-- Native Android/Kotlin app structure.
-- Rufus launcher artwork extracted from the supplied source archive; adaptive icon on Android 8+ and fallback icon on earlier supported versions.
-- Choose ISO or disk-image files through Android's Storage Access Framework.
+- Native Android/Kotlin app structure and Rufus-derived launcher icon (adaptive and legacy).
+- Choose ISO and disk-image files through Android's Storage Access Framework.
 - Show selected image name, MIME type and size where the document provider supplies that information.
-- Read-only image inspection: detect ISO 9660, El Torito boot records, UDF volume recognition sequences, MBR partition tables and GPT headers.
-- Calculate MD5, SHA-1, SHA-256 and SHA-512 using streamed reads.
-- Detect USB mass-storage-class devices through Android USB Host and request permission only for those devices.
-- Read-only USB Mass Storage Bulk-Only Transport probes: SCSI INQUIRY and READ CAPACITY(10), including vendor/product/revision, logical block size and reported capacity.
+- Read-only image inspection for ISO 9660, El Torito boot records, UDF volume recognition sequences, MBR partition tables and GPT headers.
+- MD5, SHA-1, SHA-256 and SHA-512 checksums using streamed reads.
+- Detect USB Mass Storage Bulk-Only Transport (BOT) devices and request permission for a user-selected drive.
+- Read-only SCSI INQUIRY and READ CAPACITY(10) device identification and capacity probing.
+- **Raw/DD image flashing:** stream the selected image to the selected USB drive from LBA 0 with SCSI WRITE(10).
+- **Read-back verification:** re-read the written sectors using SCSI READ(10) and compare them with the image bytes.
+- Synchronize the USB device's write cache before verification; require explicit destructive-action confirmation and check image size against drive capacity.
 
-**USB writing, formatting, partitioning and bootloader installation are not implemented yet.** The app intentionally does not offer a Start/Flash action and does not erase any drive.
+### Important raw-mode limitations
+
+Raw mode writes the image as a disk image. It does not create a new partition table, format a filesystem, extract files from an ISO, install a separate bootloader, or customize Windows Setup. It is intended for raw disk images and hybrid bootable ISOs. A standard Windows installation ISO generally needs Rufus-style ISO extraction and boot configuration, which is not yet implemented.
+
+The writer currently supports SCSI transparent command set over USB Mass Storage BOT, READ CAPACITY(10), and WRITE(10) (therefore under 2 TiB and not UAS or WRITE(16)). The image's bytes plus final-sector zero padding are written; any space after the image is left unchanged. Only use a drive you have selected and verified by its displayed USB identifiers, product name and capacity.
 
 ## Rufus feature port
 
-The complete feature inventory and Android-specific implementation plan is in [docs/RUFUS_FEATURE_PORT.md](docs/RUFUS_FEATURE_PORT.md).
+The complete feature inventory and Android-specific implementation plan is in [docs/RUFUS_FEATURE_PORT.md](docs/RUFUS_FEATURE_PORT.md). The raw writer implementation and usage limitations are documented in [docs/RAW_FLASHING.md](docs/RAW_FLASHING.md).
 
 Rufus 4.16 is a Windows C application with Win32 UI, Windows disk/volume APIs, SetupAPI, Windows formatting APIs, registry and process integration. Android requires native replacements for those platform layers. Some algorithms and third-party libraries may be reusable after porting and license review; the Windows application layer is not an Android-compatible codebase.
 
