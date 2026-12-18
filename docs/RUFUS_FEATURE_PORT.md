@@ -67,3 +67,22 @@ Some bundled libraries and algorithms may be portable, but they must be isolated
 - Keep the device unmounted/locked where the Android device permits it.
 - Treat unplugging, USB reset and low-power conditions as interrupted writes, never as success.
 - Do not expose a Start button until the selected image mode, filesystem and partition layout are actually supported and validated.
+
+## Relevant upstream source modules
+
+The following modules were identified in the supplied archive and are the reference points for the Android rewrite:
+
+- `src/rufus.c`, `src/ui.c`, `src/ui.h`: main Windows workflow, controls, boot mode and option coordination. Replace with Android UI/state management.
+- `src/dev.c`, `src/drive.c`, `src/drive.h`: Windows USB/disk discovery. Replace with Android USB Host enumeration plus SCSI capacity/device queries.
+- `src/hash.c`: MD5/SHA implementations and digest workflow. AndFus currently uses Android/JCA `MessageDigest` for the same four user-facing digest types rather than compiling this Windows-dependent file.
+- `src/iso.c`, `src/parser.c`, `src/libcdio/`, `src/wimlib/`: ISO/UDF access, file extraction and Windows image inspection. These need portable builds or Android NDK wrappers.
+- `src/format.c`, `src/format_fat32.c`, `src/format_ext.c`, `src/ext2fs/`: filesystem creation. The Windows formatting callbacks and API calls must be replaced.
+- `src/badblocks.c`: destructive read/write verification. Reimplement only after the Android block transport and target-confirmation safeguards are tested.
+- `src/syslinux.c`, `src/syslinux/`, `res/mbr/`, `res/grub/`, `res/grub2/`, `res/uefi/`: bootloader installation and BIOS/UEFI support assets.
+- `src/dos.c`, `res/freedos/`: DOS/FreeDOS media creation assets and setup.
+- `src/wue.c`, `src/wue.h`: Windows installation/OOBE customization; this remains a Windows-image-specific Android-side port.
+- `src/vhd.c`, `src/vhd.h`: VHD/VHDX/FFU-related image handling.
+- `src/net.c`: upstream download operations.
+- `src/localization.c`, `src/localization_data.h`, `res/loc/po/`: localization source data for Rufus' language support.
+
+The full upstream tree is referenced at the exact 4.16 commit in [UPSTREAM_SOURCE.md](../UPSTREAM_SOURCE.md). This module map intentionally distinguishes upstream capability from actual Android implementation status.
