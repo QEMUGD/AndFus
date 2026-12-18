@@ -23,6 +23,8 @@ This document is a porting checklist, not a claim that every Rufus feature is al
 - [x] Synchronize the target's write cache after the write.
 - [x] Read-back verification using SCSI READ(10), comparing the output sectors against a second streamed read of the source image.
 - [x] Progress display for writing and verification; lock target/image controls during the operation.
+- [x] Safe cancellation at USB chunk boundaries; flush the write cache before stopping a cancelled write, and clearly report that the target may be partially written.
+- [x] Persistent 100-entry activity log with SAF text export for diagnostics.
 - [x] Avoid requesting access to unrelated USB peripherals.
 
 ## Rufus feature parity checklist
@@ -55,8 +57,8 @@ This document is a porting checklist, not a claim that every Rufus feature is al
 | Official Microsoft Windows ISO downloads | Not implemented | A supported download catalogue and robust resumable downloader |
 | UEFI Shell ISO downloads | Not implemented | Trusted release catalogue and downloader |
 | 38-language localization | Not implemented | Android string resources and translations |
-| Activity log / diagnostics | Basic status only | Structured persistent log and export |
-| Progress reporting / cancellation | Not implemented | Background transfer service, progress channel and safe cancellation states |
+| Activity log / diagnostics | Implemented | Persistent 100-entry event log with Storage Access Framework text export |
+| Progress reporting / cancellation | Implemented for raw writer | In-activity progress and chunk-boundary cancellation; operation is not yet a foreground service and cancellation leaves a partial target |
 
 ## Why the Windows source cannot simply be compiled as an Android app
 
