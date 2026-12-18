@@ -22,6 +22,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
@@ -34,6 +36,7 @@ class MainActivity : Activity() {
     private lateinit var imageButton: Button
     private lateinit var refreshButton: Button
     private lateinit var flashButton: Button
+    private lateinit var cancelFlashButton: Button
     private lateinit var flashProgress: ProgressBar
     private lateinit var flashProgressText: TextView
 
@@ -44,6 +47,7 @@ class MainActivity : Activity() {
     private val deviceProbes = mutableMapOf<Int, UsbProbeResult>()
     private val deviceButtons = mutableMapOf<Int, Button>()
     private var isFlashing = false
+    private val cancelFlashRequested = AtomicBoolean(false)
 
     private val worker = Executors.newSingleThreadExecutor()
     private val permissionAction = "org.qemugd.andfus.USB_PERMISSION"
@@ -158,6 +162,21 @@ class MainActivity : Activity() {
             setOnClickListener { confirmFlash() }
         }
         root.addView(flashButton, matchWrap())
+
+        cancelFlashButton = Button(this).apply {
+            text = "Cancel safely after current USB transfer"
+            isEnabled = false
+            visibility = View.GONE
+            setOnClickListener {
+                if (isFlashing) {
+                    cancelFlashRequested.set(true)
+                    isEnabled = false
+                    text = "Cancelling after current USB transfer…"
+                    status.text = "Cancellation requested. Keep the USB drive connected until the current transfer stops."
+                }
+            }
+        }
+        root.addView(cancelFlashButton, matchWrap())
 
         flashProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
@@ -340,6 +359,8 @@ class MainActivity : Activity() {
         imageButton.isEnabled = !isFlashing
         refreshButton.isEnabled = !isFlashing
         deviceButtons.values.forEach { it.isEnabled = !isFlashing }
+        cancelFlashButton.isEnabled = isFlashing && !cancelFlashRequested.get()
+        cancelFlashButton.visibility = if (isFlashing) View.VISIBLE else View.GONE
         if (!isFlashing && imageReady && probe != null && !fits) {
             status.text = "Image is larger than the selected USB drive. Choose a larger drive."
         }
@@ -375,6 +396,8 @@ class MainActivity : Activity() {
     private fun startRawFlash(image: Uri, device: UsbDevice, probe: UsbProbeResult) {
         if (isFlashing) return
         isFlashing = true
+        cancelFlashRequested.set(false)
+        cancelFlashButton.text = "Cancel safely after current USB transfer"
         flashProgress.visibility = View.VISIBLE
         flashProgress.progress = 0
         flashProgressText.text = "Starting raw image write…"
@@ -391,7 +414,8 @@ class MainActivity : Activity() {
                     device,
                     contentResolver,
                     image,
-                    probe.capacityBytes
+                    probe.capacityBytes,
+                    cancelFlashRequested
                 ) { stage, completed, total ->
                     runOnUiThread {
                         val stageProgress = if (total > 0L) {
@@ -411,15 +435,20 @@ class MainActivity : Activity() {
                         "${formatBytes(result.bytesWritten)} written and ${formatBytes(result.verifiedBytes)} verified."
                     status.text =
                         "Raw image write and read-back verification completed. The drive confirmed cache synchronization. Safely eject before unplugging."
+                    cancelFlashButton.visibility = View.GONE
                     refreshDevices()
                     updateFlashControls()
                 }
             } catch (error: Exception) {
                 runOnUiThread {
                     isFlashing = false
-                    flashProgressText.text = "Flash did not complete."
-                    status.text =
+                    flashProgressText.text = if (error is CancellationException) "Flash cancelled." else "Flash did not complete."
+                    status.text = if (error is CancellationException) {
+                        "FLASH CANCELLED: the USB drive may contain a partially written image. Reflash it before using it."
+                    } else {
                         "FLASH FAILED: ${error.message ?: "Unknown USB error"}. The USB drive may contain a partially written image."
+                    }
+                    cancelFlashButton.visibility = View.GONE
                     refreshDevices()
                     updateFlashControls()
                 }
