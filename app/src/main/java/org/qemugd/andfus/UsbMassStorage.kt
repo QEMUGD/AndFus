@@ -26,7 +26,8 @@ data class UsbProbeResult(
 data class FlashResult(
     val bytesWritten: Long,
     val capacityBytes: Long,
-    val blockSize: Long
+    val blockSize: Long,
+    val verifiedBytes: Long
 )
 
 object UsbMassStorage {
@@ -104,7 +105,7 @@ object UsbMassStorage {
         resolver: ContentResolver,
         imageUri: Uri,
         expectedCapacityBytes: Long,
-        onProgress: (written: Long, total: Long) -> Unit
+        onProgress: (stage: String, completed: Long, total: Long) -> Unit
     ): FlashResult {
         val imageSize = resolver.openFileDescriptor(imageUri, "r")?.use { it.statSize }
             ?: -1L
@@ -165,15 +166,61 @@ object UsbMassStorage {
                     bytesRemaining -= bytesFromImage
                     bytesWritten += bytesFromImage
                     currentLba += blocksThisChunk
-                    onProgress(bytesWritten, imageSize)
+                    onProgress("Writing", bytesWritten, imageSize)
                 }
             }
 
             synchronizeCache(connection, candidate.input, candidate.output)
+
+            // Re-read the written sectors from the USB device and compare them
+            // against a second streamed read of the source image.
+            resolver.openInputStream(imageUri).use { raw ->
+                val verifyInput = requireNotNull(raw) { "Could not reopen the image for verification." }
+                var verifyRemaining = imageSize
+                var verifyLba = 0L
+                var verifiedBytes = 0L
+                while (verifyRemaining > 0L) {
+                    val blocksThisChunk = minOf(
+                        blocksPerChunk.toLong(),
+                        totalBlocks - verifyLba
+                    ).toInt()
+                    val expected = ByteArray(blocksThisChunk * blockSize)
+                    val bytesFromImage = minOf(verifyRemaining, expected.size.toLong()).toInt()
+                    readExactly(verifyInput, expected, bytesFromImage)
+                    val readCdb = ByteArray(10)
+                    readCdb[0] = 0x28 // READ(10)
+                    putBigEndian(readCdb, 2, verifyLba, 4)
+                    readCdb[7] = ((blocksThisChunk ushr 8) and 0xFF).toByte()
+                    readCdb[8] = (blocksThisChunk and 0xFF).toByte()
+
+                    val actual = requireSuccessful(
+                        executeDataIn(
+                            connection,
+                            candidate.input,
+                            candidate.output,
+                            readCdb,
+                            expected.size
+                        ),
+                        "SCSI READ(10) verification"
+                    )
+                    if (!actual.contentEquals(expected)) {
+                        throw IllegalStateException(
+                            "Read-back verification failed near USB block $verifyLba. The drive may contain an incomplete image."
+                        )
+                    }
+
+                    verifyRemaining -= bytesFromImage
+                    verifiedBytes += bytesFromImage
+                    verifyLba += blocksThisChunk
+                    onProgress("Verifying", verifiedBytes, imageSize)
+                }
+            }
+
             return FlashResult(
                 bytesWritten = imageSize,
                 capacityBytes = probe.capacityBytes,
-                blockSize = probe.blockSize
+                blockSize = probe.blockSize,
+                verifiedBytes = imageSize
             )
         } finally {
             releaseAndClose(connection, candidate)
