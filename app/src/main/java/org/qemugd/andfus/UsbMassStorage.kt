@@ -136,6 +136,7 @@ object UsbMassStorage {
         val connection = manager.openDevice(device)
             ?: throw IllegalStateException("Could not reopen the selected USB drive.")
 
+        val blocksPerChunk = maxOf(1, MAX_USB_TRANSFER / blockSize)
         try {
             claim(connection, candidate)
             resolver.openInputStream(imageUri).use { raw ->
@@ -143,7 +144,6 @@ object UsbMassStorage {
                 var bytesRemaining = imageSize
                 var currentLba = 0L
                 var bytesWritten = 0L
-                val blocksPerChunk = maxOf(1, MAX_USB_TRANSFER / blockSize)
 
                 while (bytesRemaining > 0L) {
                     val blocksThisChunk = minOf(
