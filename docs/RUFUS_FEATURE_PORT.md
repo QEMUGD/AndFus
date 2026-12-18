@@ -16,9 +16,14 @@ This document is a porting checklist, not a claim that every Rufus feature is al
 - [x] Calculate MD5, SHA-1, SHA-256 and SHA-512 from the selected image using a streamed read.
 - [x] Enumerate USB mass-storage-class devices through Android USB Host API.
 - [x] Request Android USB permission for detected mass-storage devices.
-- [x] USB Mass Storage Bulk-Only Transport (BOT) read-only SCSI INQUIRY and READ CAPACITY(10) probe, including device identity and capacity.
+- [x] USB Mass Storage Bulk-Only Transport (BOT) SCSI INQUIRY and READ CAPACITY(10) probe, including device identity and capacity.
+- [x] Explicit user selection of the USB target; no automatic drive selection.
+- [x] Explicit destructive-action confirmation with the selected drive's VID/PID, identity and capacity.
+- [x] Raw/DD writes from LBA 0 using SCSI WRITE(10), with image-size/capacity checks and 16 KiB bounded transfer chunks.
+- [x] Synchronize the target's write cache after the write.
+- [x] Read-back verification using SCSI READ(10), comparing the output sectors against a second streamed read of the source image.
+- [x] Progress display for writing and verification; lock target/image controls during the operation.
 - [x] Avoid requesting access to unrelated USB peripherals.
-- [x] Explicitly keep destructive write/format actions unavailable until the Android storage backend exists.
 
 ## Rufus feature parity checklist
 
@@ -37,7 +42,7 @@ This document is a porting checklist, not a claim that every Rufus feature is al
 | UEFI boot support | Not implemented | EFI System Partition setup and image compatibility checks |
 | UEFI:NTFS | Not implemented | UEFI:NTFS helper partition and signed boot components |
 | Create USB from Windows/Linux bootable ISO | Not implemented | ISO9660/UDF parser, file extraction, split-file handling and boot configuration |
-| Raw/DD image writing | Not implemented | Safe block-device writer with exact capacity checks |
+| Raw/DD image writing | Implemented for USB MSC BOT devices under 2 TiB | SCSI WRITE(10) from LBA 0; requires a readable image size; no UAS/WRITE(16) support; tail after image is left unchanged |
 | Compressed disk image writing | Not implemented | Stream decompression into a block device |
 | Windows 11 extended-install options (TPM/Secure Boot requirements) | Not implemented | Windows installation media customization and version-aware checks |
 | Windows To Go | Not implemented | Windows image deployment, partitioning and Windows boot configuration |
@@ -59,16 +64,17 @@ Rufus' application layer uses Win32 UI controls, Windows volume and disk APIs, S
 
 Some bundled libraries and algorithms may be portable, but they must be isolated from the Windows-facing code and compiled with Android NDK toolchains, after reviewing each component's own license and platform assumptions. Android's public USB Host API exposes USB endpoints rather than a generic block-device path, so the port needs its own USB Mass Storage Bulk-Only Transport/SCSI layer and robust device selection.
 
-## Safety requirements before enabling writes
+## Safety requirements for raw writing
 
-- Display the selected physical device's USB identifiers and reported capacity.
-- Require explicit device selection and a destructive-operation confirmation.
-- Refuse to write when the image is larger than the device.
+- Display the selected USB device's identifiers, SCSI vendor/product identity and reported capacity.
+- Require explicit target selection and a destructive-operation confirmation.
+- Refuse to write when the image is empty, has unknown size, or is larger than the target.
 - Never guess a target drive or select one automatically.
-- Use bounded writes and verify read-back where supported.
-- Keep the device unmounted/locked where the Android device permits it.
-- Treat unplugging, USB reset and low-power conditions as interrupted writes, never as success.
-- Do not expose a Start button until the selected image mode, filesystem and partition layout are actually supported and validated.
+- Use bounded writes, synchronize the device cache, and compare read-back data.
+- The Android device may mount or claim a USB drive itself; if the app cannot claim the BOT interface, it must fail rather than bypass Android's storage ownership.
+- Treat unplugging, USB reset, low-power conditions, and read-back mismatches as failed/partial writes, never as success.
+- Raw writing does not mean full-drive wiping: sectors after the rounded image length remain unchanged.
+- Windows installation ISOs still require an ISO extraction/partition/bootloader workflow, which is not implemented by raw mode.
 
 ## Relevant upstream source modules
 
