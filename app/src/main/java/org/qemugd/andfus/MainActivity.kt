@@ -1,6 +1,7 @@
 package org.qemugd.andfus
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -11,22 +12,35 @@ import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
     private lateinit var usbManager: UsbManager
     private lateinit var status: TextView
     private lateinit var deviceList: TextView
+    private lateinit var deviceContainer: LinearLayout
     private lateinit var imageInfo: TextView
     private lateinit var checksumButton: Button
+    private lateinit var flashButton: Button
+    private lateinit var flashProgress: ProgressBar
+    private lateinit var flashProgressText: TextView
+
     private var selectedImage: Uri? = null
+    private var selectedImageSize = -1L
+    private var selectedDevice: UsbDevice? = null
+    private val deviceProbes = mutableMapOf<Int, UsbProbeResult>()
+    private var isFlashing = false
+
     private val worker = Executors.newSingleThreadExecutor()
     private val permissionAction = "org.qemugd.andfus.USB_PERMISSION"
 
@@ -40,11 +54,13 @@ class MainActivity : Activity() {
                 intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
             }
             val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-            if (granted && device != null) {
-                status.text = "USB permission granted: ${device.deviceName}. Reading device information…"
-                probeDevice(device)
-            } else {
-                status.text = "USB permission was not granted."
+            if (device != null && selectedDevice?.deviceId == device.deviceId) {
+                if (granted) {
+                    status.text = "USB permission granted. Reading selected drive information…"
+                    probeDevice(device)
+                } else {
+                    status.text = "USB permission was not granted for the selected drive."
+                }
             }
         }
     }
@@ -109,22 +125,49 @@ class MainActivity : Activity() {
         root.addView(checksumButton, matchWrap())
 
         root.addView(label("USB MASS-STORAGE DEVICES", 12f, 0xFFB58CFF.toInt()))
-        deviceList = label("Searching for USB storage devices…", 14f)
+        deviceList = label("Connect a USB flash drive through an OTG adapter.", 14f)
         root.addView(deviceList)
+        deviceContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(deviceContainer, matchWrap())
         root.addView(Button(this).apply {
             text = "Refresh USB devices"
             setOnClickListener { refreshDevices() }
         }, matchWrap())
 
-        root.addView(label("STATUS", 12f, 0xFFB58CFF.toInt()))
-        status = label("Ready. Choose an image or connect a USB drive.", 14f, 0xFFE0D7FF.toInt())
-        root.addView(status)
-
+        root.addView(label("FLASH MODE", 12f, 0xFFB58CFF.toInt()))
         root.addView(label(
-            "USB writing and formatting are not enabled in this build. AndFus will not erase or modify a drive.",
+            "RAW / DD image write — writes the image bytes from the beginning of the selected USB drive.",
+            13f, 0xFFE0D7FF.toInt()
+        ))
+        root.addView(label(
+            "Works with raw disk images and hybrid bootable ISOs. Standard Windows installation ISOs usually need Rufus-style file extraction and boot setup, which this mode does not do.",
             12f, 0xFFFFCC80.toInt()
         ))
+
+        flashButton = Button(this).apply {
+            text = "Flash raw image to selected USB"
+            isEnabled = false
+            setOnClickListener { confirmFlash() }
+        }
+        root.addView(flashButton, matchWrap())
+
+        flashProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progress = 0
+            visibility = View.GONE
+        }
+        root.addView(flashProgress, matchWrap())
+        flashProgressText = label("", 12f, 0xFFE0D7FF.toInt())
+        root.addView(flashProgressText)
+
+        root.addView(label("STATUS", 12f, 0xFFB58CFF.toInt()))
+        status = label("Ready. Select an image and a USB drive.", 14f, 0xFFE0D7FF.toInt())
+        root.addView(status)
+
         setContentView(ScrollView(this).apply { addView(root) })
+        updateFlashControls()
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(
@@ -133,55 +176,114 @@ class MainActivity : Activity() {
     )
 
     private fun refreshDevices() {
-        val massStorageDevices = usbManager.deviceList.values.filter { device ->
+        if (isFlashing) return
+        val devices = usbManager.deviceList.values.filter { device ->
             (0 until device.interfaceCount).any { index ->
-                device.getInterface(index).interfaceClass == 8
+                val intf = device.getInterface(index)
+                intf.interfaceClass == 8 && intf.interfaceSubclass == 6 && intf.interfaceProtocol == 0x50
             }
         }
 
-        if (massStorageDevices.isEmpty()) {
-            deviceList.text = "No USB mass-storage devices found. Connect a flash drive through a USB OTG adapter."
+        deviceContainer.removeAllViews()
+        if (devices.isEmpty()) {
+            selectedDevice = null
+            deviceProbes.clear()
+            deviceList.text = "No USB Mass Storage BOT devices found. Connect a flash drive with an OTG adapter."
+            updateFlashControls()
             return
         }
 
-        deviceList.text = massStorageDevices.mapIndexed { index, device ->
-            val access = if (usbManager.hasPermission(device)) "permission granted" else "permission needed"
-            "${index + 1}. ${device.deviceName}\n" +
-                "   VID: %04X  PID: %04X\n".format(device.vendorId, device.productId) +
-                "   Interfaces: ${device.interfaceCount} · $access"
-        }.joinToString("\n\n")
+        if (selectedDevice?.deviceId !in devices.map { it.deviceId }) {
+            selectedDevice = null
+        }
+        devices.forEach { device ->
+            val button = Button(this).apply {
+                isAllCaps = false
+                text = deviceButtonText(device)
+                setOnClickListener { selectDevice(device) }
+            }
+            deviceContainer.addView(button, matchWrap())
+        }
+        updateFlashControls()
+    }
 
-        massStorageDevices.forEach { device ->
-            if (!usbManager.hasPermission(device)) {
-                val pendingIntent = PendingIntent.getBroadcast(
-                    this,
-                    device.deviceId,
-                    Intent(permissionAction).setPackage(packageName),
-                    PendingIntent.FLAG_UPDATE_CURRENT or
-                        (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-                )
-                usbManager.requestPermission(device, pendingIntent)
-            } else {
-                probeDevice(device)
+    private fun deviceButtonText(device: UsbDevice): String {
+        val selected = selectedDevice?.deviceId == device.deviceId
+        val probe = deviceProbes[device.deviceId]
+        val marker = if (selected) "✓ SELECTED  " else "Select  "
+        val ids = "VID %04X · PID %04X".format(device.vendorId, device.productId)
+        val permission = if (usbManager.hasPermission(device)) "permission granted" else "tap to grant permission"
+        val capacity = probe?.let { " · ${formatBytes(it.capacityBytes)}" } ?: ""
+        return marker + "${device.deviceName}  ($ids) · $permission$capacity"
+    }
+
+    private fun selectDevice(device: UsbDevice) {
+        if (isFlashing) return
+        selectedDevice = device
+        deviceList.text = "Selected USB device: ${device.deviceName}"
+        refreshDeviceButtonLabels()
+        updateFlashControls()
+
+        if (usbManager.hasPermission(device)) {
+            probeDevice(device)
+        } else {
+            val pendingIntent = PendingIntent.getBroadcast(
+                this,
+                device.deviceId,
+                Intent(permissionAction).setPackage(packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+            )
+            usbManager.requestPermission(device, pendingIntent)
+            status.text = "Approve Android's USB permission prompt for this drive."
+        }
+    }
+
+    private fun refreshDeviceButtonLabels() {
+        for (index in 0 until deviceContainer.childCount) {
+            val view = deviceContainer.getChildAt(index)
+            if (view is Button) {
+                val device = usbManager.deviceList.values.firstOrNull {
+                    deviceButtonText(it) == view.text.toString()
+                }
+                if (device != null) view.text = deviceButtonText(device)
+            }
+        }
+        // Recreate labels directly from the current connected-device list.
+        val current = usbManager.deviceList.values.filter { it.interfaceCount > 0 }
+        for (index in 0 until deviceContainer.childCount) {
+            val view = deviceContainer.getChildAt(index)
+            if (view is Button && index < current.size) {
+                view.text = deviceButtonText(current[index])
             }
         }
     }
 
     private fun probeDevice(device: UsbDevice) {
+        status.text = "Reading USB device identity and capacity…"
+        updateFlashControls()
         worker.execute {
             try {
                 val probe = UsbMassStorage.probe(usbManager, device)
                 runOnUiThread {
-                    deviceList.text = deviceList.text.toString() + "\n\n" +
-                        "SCSI device: ${probe.vendor} ${probe.product} (rev ${probe.revision})\\n" +
-                        "Capacity: ${formatBytes(probe.capacityBytes)} · " +
-                        "${probe.totalBlocks} blocks × ${probe.blockSize} bytes\\n" +
-                        probe.details
-                    status.text = "USB storage device identified. Flashing is not implemented yet."
+                    if (selectedDevice?.deviceId == device.deviceId) {
+                        deviceProbes[device.deviceId] = probe
+                        deviceList.text =
+                            "Selected: ${probe.vendor} ${probe.product} (rev ${probe.revision})\n" +
+                            "Capacity: ${formatBytes(probe.capacityBytes)} · " +
+                            "${probe.totalBlocks} blocks × ${probe.blockSize} bytes"
+                        refreshDeviceButtonLabels()
+                        status.text = "Drive ready. Select Flash to begin raw/DD writing."
+                        updateFlashControls()
+                    }
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    status.text = "USB device found, but SCSI identification failed: ${error.message}"
+                    if (selectedDevice?.deviceId == device.deviceId) {
+                        deviceProbes.remove(device.deviceId)
+                        status.text = "Could not identify this USB drive: ${error.message}"
+                        updateFlashControls()
+                    }
                 }
             }
         }
@@ -190,15 +292,17 @@ class MainActivity : Activity() {
     private fun describeImage(uri: Uri) {
         val displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected image"
         val mimeType = contentResolver.getType(uri) ?: "Unknown file type"
-        val size = try {
+        selectedImageSize = try {
             contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
         } catch (_: Exception) {
             -1L
         }
-        val sizeText = if (size >= 0) formatBytes(size) else "Size unavailable"
+        val sizeText = if (selectedImageSize >= 0) formatBytes(selectedImageSize) else "Size unavailable"
         imageInfo.text = "$displayName\n$mimeType · $sizeText\nInspecting boot and partition metadata…"
         checksumButton.isEnabled = true
         status.text = "Image selected. Inspecting its format and boot metadata."
+        updateFlashControls()
+
         worker.execute {
             try {
                 val report = ImageInspector.inspect(contentResolver, uri)
@@ -210,15 +314,103 @@ class MainActivity : Activity() {
                             "Boot: ${report.bootable}\n" +
                             "Volume label: ${report.volumeLabel}\n" +
                             "Details: ${report.details}"
-                        status.text = "Image inspection complete. Checksum calculation is available."
                     }
                 }
             } catch (error: Exception) {
                 runOnUiThread {
                     if (selectedImage == uri) {
                         imageInfo.text = "$displayName\n$mimeType · $sizeText\nInspection failed: ${error.message}"
-                        status.text = "Image selected, but metadata inspection failed."
                     }
+                }
+            }
+        }
+    }
+
+    private fun updateFlashControls() {
+        val device = selectedDevice
+        val probe = device?.let { deviceProbes[it.deviceId] }
+        val imageReady = selectedImage != null && selectedImageSize > 0L
+        val driveReady = device != null && probe != null && usbManager.hasPermission(device)
+        val fits = probe != null && selectedImageSize > 0L && selectedImageSize <= probe.capacityBytes
+        flashButton.isEnabled = !isFlashing && imageReady && driveReady && fits
+        checksumButton.isEnabled = selectedImage != null && !isFlashing
+        if (!isFlashing && imageReady && probe != null && !fits) {
+            status.text = "Image is larger than the selected USB drive. Choose a larger drive."
+        }
+    }
+
+    private fun confirmFlash() {
+        val image = selectedImage ?: return
+        val device = selectedDevice ?: return
+        val probe = deviceProbes[device.deviceId] ?: return
+        if (!flashButton.isEnabled) return
+
+        AlertDialog.Builder(this)
+            .setTitle("Erase and flash this USB drive?")
+            .setMessage(
+                "RAW / DD MODE\n\n" +
+                    "Image: ${formatBytes(selectedImageSize)}\n" +
+                    "USB device: ${probe.vendor} ${probe.product}\n" +
+                    "USB ID: VID %04X · PID %04X\n".format(device.vendorId, device.productId) +
+                    "Drive capacity: ${formatBytes(probe.capacityBytes)}\n\n" +
+                    "This overwrites data starting at the beginning of the selected USB drive. " +
+                    "Make sure this is the correct drive. The operation may make existing files on it inaccessible.\n\n" +
+                    "This is raw image writing, not Rufus Windows ISO extraction mode."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("ERASE AND FLASH") { _, _ ->
+                startRawFlash(image, device, probe)
+            }
+            .show()
+    }
+
+    private fun startRawFlash(image: Uri, device: UsbDevice, probe: UsbProbeResult) {
+        if (isFlashing) return
+        isFlashing = true
+        flashProgress.visibility = View.VISIBLE
+        flashProgress.progress = 0
+        flashProgressText.text = "Starting raw image write…"
+        flashButton.isEnabled = false
+        checksumButton.isEnabled = false
+        status.text = "Writing image to ${probe.vendor} ${probe.product}. Do not unplug the USB drive."
+        deviceContainer.isEnabled = false
+
+        worker.execute {
+            try {
+                val result = UsbMassStorage.flashRawImage(
+                    usbManager,
+                    device,
+                    contentResolver,
+                    image,
+                    probe.capacityBytes
+                ) { written, total ->
+                    runOnUiThread {
+                        val percent = if (total > 0L) {
+                            ((written.toDouble() / total.toDouble()) * 1000.0).roundToInt()
+                        } else 0
+                        flashProgress.progress = percent.coerceIn(0, 1000)
+                        flashProgressText.text =
+                            "${formatBytes(written)} / ${formatBytes(total)} written · ${(percent / 10.0).toInt()}%"
+                    }
+                }
+
+                runOnUiThread {
+                    isFlashing = false
+                    flashProgress.progress = 1000
+                    flashProgressText.text = "${formatBytes(result.bytesWritten)} written."
+                    status.text =
+                        "Raw image write completed and the drive confirmed cache synchronization. Safely eject before unplugging."
+                    refreshDevices()
+                    updateFlashControls()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    isFlashing = false
+                    flashProgressText.text = "Flash did not complete."
+                    status.text =
+                        "FLASH FAILED: ${error.message ?: "Unknown USB error"}. The USB drive may contain a partially written image."
+                    refreshDevices()
+                    updateFlashControls()
                 }
             }
         }
@@ -246,12 +438,12 @@ class MainActivity : Activity() {
                 }
                 runOnUiThread {
                     status.text = "Checksums complete:\n$report"
-                    checksumButton.isEnabled = true
+                    updateFlashControls()
                 }
             } catch (error: Exception) {
                 runOnUiThread {
                     status.text = "Checksum failed: ${error.message ?: "Unknown error"}"
-                    checksumButton.isEnabled = true
+                    updateFlashControls()
                 }
             }
         }
