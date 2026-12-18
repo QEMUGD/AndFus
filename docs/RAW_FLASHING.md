@@ -25,6 +25,8 @@ The final partial logical block is zero-padded. The displayed progress includes 
 8. Press **ERASE AND FLASH** only when the target is definitely correct. Do not disconnect the drive while writing or verifying.
 9. Wait for both writing and read-back verification to finish. Safely eject using the Android system UI before unplugging.
 
+The in-app cancel control stops at a USB chunk boundary rather than interrupting a USB transfer mid-command. A cancelled operation can leave a partially written drive; do not boot from or trust it until you flash a complete image again. The activity log records target selection and operation outcomes and can be exported from the app.
+
 ## Compatibility limits
 
 - The target must expose USB Mass Storage class 08h, SCSI transparent subclass 06h and Bulk-Only Transport protocol 50h, with one bulk-IN and one bulk-OUT endpoint.
