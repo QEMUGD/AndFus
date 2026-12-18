@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -10,7 +12,7 @@ val decodeRufusLauncherIcon by tasks.registering {
         generatedDir.map { it.file("mipmap-nodpi/ic_launcher.webp") }
     )
     doLast {
-        val bytes = java.util.Base64.getDecoder().decode(sourceFile.asFile.readText().trim())
+        val bytes = Base64.getDecoder().decode(sourceFile.asFile.readText().trim())
         val root = generatedDir.get().asFile
         val foreground = root.resolve("drawable-nodpi/ic_launcher_foreground.webp")
         val fallback = root.resolve("mipmap-nodpi/ic_launcher.webp")
