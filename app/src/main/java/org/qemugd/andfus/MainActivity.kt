@@ -31,11 +31,14 @@ class MainActivity : Activity() {
     private lateinit var deviceContainer: LinearLayout
     private lateinit var imageInfo: TextView
     private lateinit var checksumButton: Button
+    private lateinit var imageButton: Button
+    private lateinit var refreshButton: Button
     private lateinit var flashButton: Button
     private lateinit var flashProgress: ProgressBar
     private lateinit var flashProgressText: TextView
 
     private var selectedImage: Uri? = null
+    private var selectedImageName = "No image selected"
     private var selectedImageSize = -1L
     private var selectedDevice: UsbDevice? = null
     private val deviceProbes = mutableMapOf<Int, UsbProbeResult>()
@@ -104,7 +107,7 @@ class MainActivity : Activity() {
         root.addView(label("Rufus-inspired bootable USB creator for Android", 14f, 0xFFBDBDCC.toInt()))
 
         root.addView(label("IMAGE", 12f, 0xFFB58CFF.toInt()))
-        root.addView(Button(this).apply {
+        imageButton = Button(this).apply {
             text = "Choose ISO / disk image"
             setOnClickListener {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -113,7 +116,8 @@ class MainActivity : Activity() {
                 }
                 startActivityForResult(intent, REQUEST_IMAGE)
             }
-        }, matchWrap())
+        }
+        root.addView(imageButton, matchWrap())
 
         imageInfo = label("No image selected.", 14f, 0xFFE0D7FF.toInt())
         root.addView(imageInfo)
@@ -132,10 +136,11 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
         }
         root.addView(deviceContainer, matchWrap())
-        root.addView(Button(this).apply {
+        refreshButton = Button(this).apply {
             text = "Refresh USB devices"
             setOnClickListener { refreshDevices() }
-        }, matchWrap())
+        }
+        root.addView(refreshButton, matchWrap())
 
         root.addView(label("FLASH MODE", 12f, 0xFFB58CFF.toInt()))
         root.addView(label(
@@ -288,6 +293,7 @@ class MainActivity : Activity() {
 
     private fun describeImage(uri: Uri) {
         val displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected image"
+        selectedImageName = displayName
         val mimeType = contentResolver.getType(uri) ?: "Unknown file type"
         selectedImageSize = try {
             contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
@@ -331,6 +337,8 @@ class MainActivity : Activity() {
         val fits = probe != null && selectedImageSize > 0L && selectedImageSize <= probe.capacityBytes
         flashButton.isEnabled = !isFlashing && imageReady && driveReady && fits
         checksumButton.isEnabled = selectedImage != null && !isFlashing
+        imageButton.isEnabled = !isFlashing
+        refreshButton.isEnabled = !isFlashing
         deviceButtons.values.forEach { it.isEnabled = !isFlashing }
         if (!isFlashing && imageReady && probe != null && !fits) {
             status.text = "Image is larger than the selected USB drive. Choose a larger drive."
@@ -347,12 +355,14 @@ class MainActivity : Activity() {
             .setTitle("Erase and flash this USB drive?")
             .setMessage(
                 "RAW / DD MODE\n\n" +
-                    "Image: ${formatBytes(selectedImageSize)}\n" +
+                    "Image: $selectedImageName\n" +
+                    "Image size: ${formatBytes(selectedImageSize)}\n" +
                     "USB device: ${probe.vendor} ${probe.product}\n" +
                     "USB ID: VID %04X · PID %04X\n".format(device.vendorId, device.productId) +
                     "Drive capacity: ${formatBytes(probe.capacityBytes)}\n\n" +
-                    "This overwrites data starting at the beginning of the selected USB drive. " +
-                    "Make sure this is the correct drive. The operation may make existing files on it inaccessible.\n\n" +
+                    "This overwrites sectors from the beginning of the selected USB drive. " +
+                    "The image length (rounded up to a full sector) is written; space after the image is left unchanged. " +
+                    "Existing files may become inaccessible. Make sure this is the correct drive.\n\n" +
                     "This is raw image writing, not Rufus Windows ISO extraction mode."
             )
             .setNegativeButton("Cancel", null)
