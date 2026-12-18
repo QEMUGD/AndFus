@@ -24,6 +24,9 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
@@ -39,6 +42,7 @@ class MainActivity : Activity() {
     private lateinit var cancelFlashButton: Button
     private lateinit var flashProgress: ProgressBar
     private lateinit var flashProgressText: TextView
+    private lateinit var activityLog: TextView
 
     private var selectedImage: Uri? = null
     private var selectedImageName = "No image selected"
@@ -50,6 +54,7 @@ class MainActivity : Activity() {
     private val cancelFlashRequested = AtomicBoolean(false)
 
     private val worker = Executors.newSingleThreadExecutor()
+    private val logLines = mutableListOf<String>()
     private val permissionAction = "org.qemugd.andfus.USB_PERMISSION"
 
     private val permissionReceiver = object : BroadcastReceiver() {
@@ -76,6 +81,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
+        loadActivityLog()
         val filter = IntentFilter(permissionAction)
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(permissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -191,6 +197,21 @@ class MainActivity : Activity() {
         status = label("Ready. Select an image and a USB drive.", 14f, 0xFFE0D7FF.toInt())
         root.addView(status)
 
+        root.addView(label("ACTIVITY LOG", 12f, 0xFFB58CFF.toInt()))
+        activityLog = label("No activity recorded yet.", 11f, 0xFFBDBDCC.toInt())
+        root.addView(activityLog)
+        root.addView(Button(this).apply {
+            text = "Export diagnostic log"
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TITLE, "AndFus-diagnostic-log.txt")
+                }
+                startActivityForResult(intent, REQUEST_LOG)
+            }
+        }, matchWrap())
+
         setContentView(ScrollView(this).apply { addView(root) })
         updateFlashControls()
     }
@@ -249,6 +270,7 @@ class MainActivity : Activity() {
 
     private fun selectDevice(device: UsbDevice) {
         if (isFlashing) return
+        appendLog("Selected USB target VID %04X PID %04X".format(device.vendorId, device.productId))
         selectedDevice = device
         deviceProbes.remove(device.deviceId)
         deviceList.text = "Selected USB device: ${device.deviceName}"
@@ -295,6 +317,7 @@ class MainActivity : Activity() {
                             "${probe.totalBlocks} blocks × ${probe.blockSize} bytes"
                         refreshDeviceButtonLabels()
                         status.text = "Drive ready. Select Flash to begin raw/DD writing."
+                        appendLog("USB target ready: ${probe.vendor} ${probe.product}, ${formatBytes(probe.capacityBytes)}")
                         updateFlashControls()
                     }
                 }
@@ -303,6 +326,7 @@ class MainActivity : Activity() {
                     if (selectedDevice?.deviceId == device.deviceId) {
                         deviceProbes.remove(device.deviceId)
                         status.text = "Could not identify this USB drive: ${error.message}"
+                        appendLog("USB probe failed: ${error.message}")
                         updateFlashControls()
                     }
                 }
@@ -311,6 +335,7 @@ class MainActivity : Activity() {
     }
 
     private fun describeImage(uri: Uri) {
+        appendLog("Selected image: ${uri.lastPathSegment ?: uri}")
         val displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected image"
         selectedImageName = displayName
         val mimeType = contentResolver.getType(uri) ?: "Unknown file type"
@@ -396,6 +421,7 @@ class MainActivity : Activity() {
     private fun startRawFlash(image: Uri, device: UsbDevice, probe: UsbProbeResult) {
         if (isFlashing) return
         isFlashing = true
+        appendLog("Raw flash started: $selectedImageName to ${probe.vendor} ${probe.product}")
         cancelFlashRequested.set(false)
         cancelFlashButton.text = "Cancel safely after current USB transfer"
         flashProgress.visibility = View.VISIBLE
@@ -435,6 +461,7 @@ class MainActivity : Activity() {
                         "${formatBytes(result.bytesWritten)} written and ${formatBytes(result.verifiedBytes)} verified."
                     status.text =
                         "Raw image write and read-back verification completed. The drive confirmed cache synchronization. Safely eject before unplugging."
+                    appendLog("Flash complete: ${formatBytes(result.bytesWritten)} written and verified.")
                     cancelFlashButton.visibility = View.GONE
                     refreshDevices()
                     updateFlashControls()
@@ -448,6 +475,7 @@ class MainActivity : Activity() {
                     } else {
                         "FLASH FAILED: ${error.message ?: "Unknown USB error"}. The USB drive may contain a partially written image."
                     }
+                    appendLog(if (error is CancellationException) "Flash cancelled; target may be partially written." else "Flash failed: ${error.message}")
                     cancelFlashButton.visibility = View.GONE
                     refreshDevices()
                     updateFlashControls()
@@ -478,15 +506,35 @@ class MainActivity : Activity() {
                 }
                 runOnUiThread {
                     status.text = "Checksums complete:\n$report"
+                    appendLog("Checksum calculation completed for $selectedImageName")
                     updateFlashControls()
                 }
             } catch (error: Exception) {
                 runOnUiThread {
                     status.text = "Checksum failed: ${error.message ?: "Unknown error"}"
+                    appendLog("Checksum failed: ${error.message}")
                     updateFlashControls()
                 }
             }
         }
+    }
+
+
+    private fun loadActivityLog() {
+        val saved = getSharedPreferences("andfus", Context.MODE_PRIVATE)
+            .getString("activity_log", "") ?: ""
+        logLines.clear()
+        if (saved.isNotBlank()) logLines.addAll(saved.lines().takeLast(100))
+    }
+
+    private fun appendLog(message: String) {
+        val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        logLines.add("[$timestamp] $message")
+        while (logLines.size > 100) logLines.removeAt(0)
+        getSharedPreferences("andfus", Context.MODE_PRIVATE).edit()
+            .putString("activity_log", logLines.joinToString("\n"))
+            .apply()
+        activityLog.text = logLines.joinToString("\n")
     }
 
     private fun formatBytes(bytes: Long): String {
@@ -504,6 +552,19 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated by Android; retained for API compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_LOG && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            try {
+                contentResolver.openOutputStream(uri, "w").use { stream ->
+                    requireNotNull(stream) { "Could not open the selected destination." }
+                        .write(logLines.joinToString("\n").toByteArray(Charsets.UTF_8))
+                }
+                status.text = "Diagnostic log exported."
+            } catch (error: Exception) {
+                status.text = "Could not export log: ${error.message}"
+            }
+            return
+        }
         if (requestCode == REQUEST_IMAGE && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             selectedImage = uri
@@ -527,5 +588,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_IMAGE = 100
+        private const val REQUEST_LOG = 101
     }
 }
