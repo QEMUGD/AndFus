@@ -195,9 +195,12 @@ class MainActivity : Activity() {
             return
         }
 
-        if (selectedDevice?.deviceId !in devices.map { it.deviceId }) {
+        val selectedId = selectedDevice?.deviceId
+        if (selectedId != null && devices.none { it.deviceId == selectedId }) {
             selectedDevice = null
         }
+        val connectedIds = devices.map { it.deviceId }.toSet()
+        deviceProbes.keys.retainAll(connectedIds)
         devices.forEach { device ->
             val button = Button(this).apply {
                 isAllCaps = false
@@ -244,7 +247,7 @@ class MainActivity : Activity() {
 
     private fun refreshDeviceButtonLabels() {
         deviceButtons.forEach { (deviceId, button) ->
-            val device = usbManager.deviceList[deviceId]
+            val device = usbManager.deviceList.values.firstOrNull { it.deviceId == deviceId }
             if (device != null) {
                 button.text = deviceButtonText(device)
                 button.isEnabled = !isFlashing
@@ -368,6 +371,7 @@ class MainActivity : Activity() {
         checksumButton.isEnabled = false
         status.text = "Writing image to ${probe.vendor} ${probe.product}. Do not unplug the USB drive."
         deviceContainer.isEnabled = false
+        updateFlashControls()
 
         worker.execute {
             try {
