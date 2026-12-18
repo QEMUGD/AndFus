@@ -1,38 +1,30 @@
 # AndFus
 
-An Android-native project inspired by Rufus, based on the uploaded Rufus 4.16 source archive.
+AndFus is an Android-native porting project for the Rufus 4.16 USB media-creation utility.
 
-## Current status: 0.1.0 foundation
+## Current implementation
 
-This first commit establishes an Android app rather than trying to run Rufus's Windows GUI on a phone.
+- Native Android/Kotlin app structure.
+- Rufus launcher artwork extracted from the supplied source archive; adaptive icon on Android 8+ and fallback icon on earlier supported versions.
+- Choose ISO or disk-image files through Android's Storage Access Framework.
+- Show selected image name, MIME type and size where the document provider supplies that information.
+- Calculate MD5, SHA-1, SHA-256 and SHA-512 using streamed reads.
+- Detect USB mass-storage-class devices through Android USB Host and request permission only for those devices.
 
-Implemented:
-- Native Android/Kotlin application structure.
-- ISO/image selection through Android's Storage Access Framework.
-- USB host device enumeration through Android's UsbManager.
-- Android USB permission requests and basic VID/PID/interface reporting.
+**USB writing, formatting, partitioning and bootloader installation are not implemented yet.** The app intentionally does not offer a Start/Flash action and does not erase any drive.
 
-Not implemented yet:
-- Raw USB mass-storage writes, partition table creation, formatting, bootloader installation, or ISO extraction.
-- These require a dedicated Android USB mass-storage backend (USB Mass Storage Bulk-Only Transport/SCSI) and careful device/partition handling. Android's public USB Host API does not expose a generic block-device API, so this cannot be achieved by simply compiling Rufus's Windows code.
+## Rufus feature port
 
-## Porting approach
+The complete feature inventory and Android-specific implementation plan is in [docs/RUFUS_FEATURE_PORT.md](docs/RUFUS_FEATURE_PORT.md).
 
-Rufus 4.16 is primarily a Windows C application and depends on Win32 APIs, Windows storage/volume management, and Windows-specific UI code. The Android port therefore reuses/adapts portable format/image logic where practical and replaces platform-specific pieces with Android implementations.
-
-Planned layers:
-1. Android UI and Storage Access Framework.
-2. USB host + mass-storage transport.
-3. Image inspection and ISO filesystem parsing.
-4. Partition layout and filesystem creation.
-5. Boot support modules (BIOS/UEFI) with per-image compatibility checks.
-6. Verification, progress, and structured logs.
+Rufus 4.16 is a Windows C application with Win32 UI, Windows disk/volume APIs, SetupAPI, Windows formatting APIs, registry and process integration. Android requires native replacements for those platform layers. Some algorithms and third-party libraries may be reusable after porting and license review; the Windows application layer is not an Android-compatible codebase.
 
 ## Build
 
-Open this repository in Android Studio (or use Gradle with Android SDK 35 installed) and build the app module.
+Open the project in Android Studio with Android SDK 35 installed and build the `app` module. The launcher artwork is embedded as a Base64 WebP asset and decoded by a Gradle task into generated Android resources before `preBuild`.
 
-## Upstream
+## Upstream source and licensing
 
-Rufus: https://github.com/pbatard/rufus  
-The uploaded upstream archive identifies Rufus as GPL-3.0. AndFus must preserve applicable GPL notices and make corresponding source available when distributing derivative work.
+The uploaded `rufus-4.16.zip` matches upstream Rufus commit [`bed2c33669048a432c7135441d8cbcae72fd315f`](https://github.com/pbatard/rufus/commit/bed2c33669048a432c7135441d8cbcae72fd315f) (Rufus 4.16, build 2445). See [UPSTREAM_SOURCE.md](UPSTREAM_SOURCE.md).
+
+The upstream project is licensed under GNU GPL version 3. The upstream license text is included as [LICENSE.txt](LICENSE.txt). Rufus-derived code and assets must retain the applicable copyright and license notices, and distribution must comply with GPL-3.0. Bundled third-party components can carry separate licenses.
